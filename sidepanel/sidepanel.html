@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ask ChatGPT</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="../icons/icon32.png" alt="" class="brand-icon" />
+      <span class="brand-title">ChatGPT</span>
+      <span id="status-badge" class="status-badge status-loading">Connecting...</span>
+    </div>
+    <div class="actions">
+      <button id="btn-new-chat" class="icon-btn text-btn" type="button" title="Start a new ChatGPT conversation">
+        + New Chat
+      </button>
+      <button id="btn-reload" class="icon-btn" type="button" title="Reload ChatGPT panel" aria-label="Reload">
+        &#x21BB;
+      </button>
+      <button id="btn-open-tab" class="icon-btn" type="button" title="Open current ChatGPT session in a full tab" aria-label="Open in tab">
+        &#x2197;
+      </button>
+    </div>
+  </header>
+
+  <div id="auth-banner" class="banner hidden" role="status">
+    <div class="banner-text">
+      <strong>Sign in required or blocked by cookies:</strong>
+      Open ChatGPT in a tab to sign in (in Brave, allow cross-site cookies or lower Shields for <code>chatgpt.com</code> if login loops in the sidebar).
+    </div>
+    <div class="banner-actions">
+      <button id="btn-login-tab" class="banner-btn primary" type="button">Open ChatGPT Tab</button>
+      <button id="btn-retry-send" class="banner-btn" type="button">Retry Prompt</button>
+      <button id="btn-dismiss-banner" class="banner-btn ghost" type="button">Dismiss</button>
+    </div>
+  </div>
+
+  <main class="frame-wrap">
+    <iframe
+      id="chatgpt-frame"
+      title="ChatGPT Sidebar"
+      allow="clipboard-read; clipboard-write; microphone"
+    ></iframe>
+  </main>
+
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>

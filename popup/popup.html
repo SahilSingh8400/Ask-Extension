@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ask ChatGPT Sidebar</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="header">
+    <img src="../icons/icon48.png" alt="" class="logo" />
+    <div>
+      <h1>Ask ChatGPT Sidebar</h1>
+      <p class="subtitle">Web &amp; PDF live ChatGPT side panel</p>
+    </div>
+  </header>
+
+  <section id="file-access-card" class="alert hidden">
+    <div class="alert-title">Local PDF access disabled</div>
+    <div class="alert-body">
+      Enable <strong>Allow access to file URLs</strong> in Extension Details so the floating
+      <strong>Ask ChatGPT</strong> popup works on local <code>file:///</code> PDFs.
+    </div>
+    <button id="btn-ext-settings" class="alert-btn" type="button">Open Extension Details</button>
+  </section>
+
+  <section class="settings">
+    <label class="toggle-row">
+      <span>
+        <strong>Selection popup</strong>
+        <small>Show "Ask ChatGPT" button when text is selected</small>
+      </span>
+      <input id="opt-enabled" type="checkbox" />
+    </label>
+
+    <label class="toggle-row">
+      <span>
+        <strong>Auto-send message</strong>
+        <small>Submit automatically (uncheck to paste only)</small>
+      </span>
+      <input id="opt-autosend" type="checkbox" />
+    </label>
+
+    <label class="toggle-row">
+      <span>
+        <strong>Enhanced PDF viewer</strong>
+        <small>Enable floating popup inside web &amp; local PDFs</small>
+      </span>
+      <input id="opt-pdf" type="checkbox" />
+    </label>
+
+    <div class="field-group">
+      <label for="opt-prefix">
+        <strong>Optional prompt prefix</strong>
+        <small>Leave blank to send the exact selected text</small>
+      </label>
+      <input
+        id="opt-prefix"
+        class="text-input"
+        type="text"
+        placeholder="e.g. Explain this clearly:"
+      />
+    </div>
+  </section>
+
+  <footer class="footer">
+    <button id="btn-open-sidebar" class="btn primary" type="button">Open Sidebar Here</button>
+    <div class="btn-row">
+      <button id="btn-open-pdf-viewer" class="btn" type="button">Open PDF File</button>
+      <button id="btn-open-chatgpt" class="btn" type="button">ChatGPT Login</button>
+    </div>
+  </footer>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

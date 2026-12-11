@@ -1,0 +1,275 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #2b2d30;
+  color: #e4e4e7;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+}
+
+.toolbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 44px;
+  z-index: 30;
+  background: #1f2023;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  gap: 10px;
+}
+
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.logo {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.doc-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: #f4f4f5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.toolbar-center,
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.divider {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.12);
+  margin: 0 2px;
+}
+
+.tb-btn {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e4e4e7;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 120ms ease;
+}
+
+.tb-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.tb-btn.subtle {
+  color: #a1a1aa;
+}
+
+.page-input {
+  width: 48px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #141517;
+  color: #f4f4f5;
+  text-align: center;
+  font-size: 12px;
+  outline: none;
+}
+
+.page-total {
+  font-size: 12px;
+  color: #a1a1aa;
+  margin: 0 2px;
+}
+
+.zoom-select {
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #141517;
+  color: #f4f4f5;
+  font-size: 12px;
+  padding: 0 6px;
+  outline: none;
+}
+
+.find-bar {
+  position: fixed;
+  top: 52px;
+  right: 16px;
+  z-index: 35;
+  background: #1f2023;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.find-bar.hidden {
+  display: none;
+}
+
+.find-input {
+  width: 190px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #121315;
+  color: #f4f4f5;
+  padding: 0 8px;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.find-results {
+  font-size: 11.5px;
+  color: #a1a1aa;
+  min-width: 44px;
+  text-align: center;
+}
+
+/* PDF.js viewerContainer MUST be absolutely positioned */
+#viewerContainer {
+  position: absolute;
+  top: 44px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: auto;
+  background: #2b2d30;
+  padding: 12px 0;
+  outline: none;
+}
+
+.pdfViewer .page {
+  margin: 0 auto 14px auto;
+  border: none;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
+}
+
+.textLayer ::selection {
+  background: rgba(59, 130, 246, 0.35);
+}
+
+.overlay {
+  position: fixed;
+  inset: 44px 0 0 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(24, 24, 27, 0.84);
+  backdrop-filter: blur(4px);
+}
+
+.overlay.hidden {
+  display: none;
+}
+
+.overlay-card {
+  max-width: 460px;
+  padding: 20px 24px;
+  border-radius: 12px;
+  background: #1f2023;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+  text-align: center;
+}
+
+.overlay-title {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 8px;
+  color: #f4f4f5;
+}
+
+.overlay-msg {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #d4d4d8;
+}
+
+.overlay-actions {
+  margin-top: 14px;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.overlay-actions.hidden {
+  display: none;
+}
+
+.primary-btn,
+.secondary-btn {
+  padding: 7px 14px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.primary-btn {
+  background: #10a37f;
+  color: #ffffff;
+}
+
+.secondary-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f4f4f5;
+}
+
+@media print {
+  .toolbar,
+  .find-bar,
+  .overlay {
+    display: none !important;
+  }
+  #viewerContainer {
+    position: static;
+    overflow: visible;
+    padding: 0;
+    background: #ffffff;
+  }
+}
