@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PDF Viewer — Ask ChatGPT</title>
+  <title>PDF Viewer — Ask AI Sidebar</title>
   <link rel="stylesheet" href="vendor/pdf_viewer.css" />
   <link rel="stylesheet" href="viewer.css" />
 </head>
 <body>
   <header class="toolbar">
     <div class="toolbar-left">
-      <img src="../icons/icon32.png" alt="" class="logo" />
+      <img id="pdf-brand-icon" src="../icons/chatgpt/icon32.png" alt="" class="logo" />
       <span id="doc-title" class="doc-title" title="">PDF Document</span>
     </div>
 
@@ -63,7 +63,7 @@
   <div id="status-overlay" class="overlay">
     <div class="overlay-card">
       <div id="overlay-title" class="overlay-title">Loading PDF...</div>
-      <div id="overlay-msg" class="overlay-msg">Select any text once loaded to click Ask ChatGPT.</div>
+      <div id="overlay-msg" class="overlay-msg">Select any text once loaded to ask your active AI assistant.</div>
       <div id="overlay-actions" class="overlay-actions hidden">
         <button id="btn-overlay-open" class="primary-btn" type="button">Pick PDF File</button>
         <button id="btn-overlay-native" class="secondary-btn" type="button">Open in Native Viewer</button>

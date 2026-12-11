@@ -1,13 +1,13 @@
 (() => {
-  if (window.__askChatGptSelectionPopupLoaded) return;
-  window.__askChatGptSelectionPopupLoaded = true;
+  if (window.__askAiSelectionPopupLoaded) return;
+  window.__askAiSelectionPopupLoaded = true;
 
   const EXTENSION_ORIGIN =
     typeof chrome !== 'undefined' && chrome.runtime?.getURL
       ? chrome.runtime.getURL('').replace(/\/$/, '')
       : '';
 
-  // Never show the floating popup inside our own ChatGPT side panel iframe
+  // Never show the floating popup inside our own Side Panel iframe
   try {
     const ancestors = window.location.ancestorOrigins;
     if (
@@ -15,9 +15,7 @@
       ancestors &&
       ancestors.length > 0 &&
       EXTENSION_ORIGIN &&
-      ancestors[0] === EXTENSION_ORIGIN &&
-      (window.location.hostname === 'chatgpt.com' ||
-        window.location.hostname === 'chat.openai.com')
+      ancestors[0] === EXTENSION_ORIGIN
     ) {
       return;
     }
@@ -26,9 +24,12 @@
   }
 
   let isEnabled = true;
+  let activeProvider = { id: 'chatgpt', name: 'ChatGPT', accent: '#10a37f', iconSvg: null };
   let hostEl = null;
   let shadowRoot = null;
   let pillBtn = null;
+  let labelSpan = null;
+  let iconSvg = null;
   let currentText = '';
   let lastPointer = { x: 0, y: 0, valid: false };
   let showTimer = null;
@@ -46,29 +47,103 @@
     } catch {}
   }
 
-  try {
-    chrome.storage?.sync?.get({ enabled: true }, (res) => {
-      void chrome.runtime?.lastError;
-      if (res && typeof res.enabled === 'boolean') {
-        isEnabled = res.enabled;
-        if (!isEnabled) hidePopup();
+  function renderProviderIconSvg() {
+    if (!iconSvg) return;
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const spec = activeProvider?.iconSvg;
+    iconSvg.replaceChildren();
+
+    if (!spec || !Array.isArray(spec.paths)) {
+      iconSvg.setAttribute('viewBox', '0 0 24 24');
+      const fallback = document.createElementNS(SVG_NS, 'circle');
+      fallback.setAttribute('cx', '12');
+      fallback.setAttribute('cy', '12');
+      fallback.setAttribute('r', '8');
+      fallback.setAttribute('fill', activeProvider?.accent || '#10a37f');
+      iconSvg.appendChild(fallback);
+      return;
+    }
+
+    iconSvg.setAttribute('viewBox', spec.viewBox || '0 0 24 24');
+    if (Array.isArray(spec.gradients) && spec.gradients.length > 0) {
+      const defs = document.createElementNS(SVG_NS, 'defs');
+      for (const g of spec.gradients) {
+        const lg = document.createElementNS(SVG_NS, 'linearGradient');
+        lg.setAttribute('gradientUnits', 'userSpaceOnUse');
+        lg.setAttribute('id', g.id);
+        lg.setAttribute('x1', g.x1);
+        lg.setAttribute('x2', g.x2);
+        lg.setAttribute('y1', g.y1);
+        lg.setAttribute('y2', g.y2);
+        for (const s of g.stops || []) {
+          const stop = document.createElementNS(SVG_NS, 'stop');
+          if (s.offset) stop.setAttribute('offset', s.offset);
+          stop.setAttribute('stop-color', s.color);
+          if (s.opacity) stop.setAttribute('stop-opacity', s.opacity);
+          lg.appendChild(stop);
+        }
+        defs.appendChild(lg);
       }
-    });
+      iconSvg.appendChild(defs);
+    }
+
+    for (const p of spec.paths) {
+      const pathEl = document.createElementNS(SVG_NS, 'path');
+      pathEl.setAttribute('d', p.d);
+      if (p.fill) pathEl.setAttribute('fill', p.fill);
+      if (p.fillRule) pathEl.setAttribute('fill-rule', p.fillRule);
+      iconSvg.appendChild(pathEl);
+    }
+  }
+
+  function applyProviderToPill() {
+    if (!pillBtn || !labelSpan || !iconSvg) return;
+    if (!pillBtn.classList.contains('sent')) {
+      labelSpan.textContent = `Ask ${activeProvider.name}`;
+    }
+    pillBtn.setAttribute('aria-label', `Ask ${activeProvider.name} about selected text`);
+    iconSvg.style.color = activeProvider.accent || '#10a37f';
+    pillBtn.style.setProperty('--ask-accent', activeProvider.accent || '#10a37f');
+    renderProviderIconSvg();
+  }
+
+  function refreshSettingsFromBackground() {
+    try {
+      chrome.runtime?.sendMessage?.({ type: 'GET_SETTINGS' }, (res) => {
+        void chrome.runtime?.lastError;
+        if (!res) return;
+        if (res.settings && typeof res.settings.enabled === 'boolean') {
+          isEnabled = res.settings.enabled;
+          if (!isEnabled) hidePopup();
+        }
+        if (res.providerInfo) {
+          activeProvider = res.providerInfo;
+          applyProviderToPill();
+        }
+      });
+    } catch {}
+  }
+
+  refreshSettingsFromBackground();
+
+  try {
     chrome.storage?.onChanged?.addListener((changes, areaName) => {
-      if (areaName === 'sync' && changes.enabled) {
+      if (areaName !== 'sync') return;
+      if (changes.enabled) {
         isEnabled = Boolean(changes.enabled.newValue);
         if (!isEnabled) hidePopup();
       }
+      if (changes.provider) {
+        refreshSettingsFromBackground();
+      }
     });
-  } catch {
-    // Fallback if storage is unavailable
-  }
+  } catch {}
 
   function ensurePopupElements() {
     if (hostEl && document.documentElement.contains(hostEl)) return;
 
     hostEl = document.createElement('div');
-    hostEl.id = 'ask-chatgpt-floating-host';
+    hostEl.id = 'ask-ai-floating-host';
     hostEl.style.cssText = [
       'all: initial',
       'position: fixed',
@@ -86,6 +161,7 @@
     const style = document.createElement('style');
     style.textContent = `
       .ask-pill {
+        --ask-accent: #10a37f;
         position: fixed;
         top: 0;
         left: 0;
@@ -95,7 +171,7 @@
         padding: 6px 12px;
         border-radius: 8px;
         border: 1px solid rgba(255, 255, 255, 0.16);
-        background: rgba(38, 38, 42, 0.96);
+        background: rgba(34, 35, 39, 0.96);
         backdrop-filter: blur(10px);
         -webkit-backdrop-filter: blur(10px);
         color: #f4f4f5;
@@ -109,59 +185,43 @@
         -webkit-user-select: none;
         pointer-events: auto;
         box-shadow: 0 6px 20px rgba(0, 0, 0, 0.36), 0 1px 3px rgba(0, 0, 0, 0.28);
-        transition: background-color 120ms ease, border-color 120ms ease, transform 90ms ease, opacity 120ms ease;
+        transition: background-color 120ms ease, border-color 120ms ease, transform 90ms ease;
         white-space: nowrap;
         margin: 0;
         outline: none;
       }
       .ask-pill:hover {
-        background: rgba(52, 52, 58, 0.98);
-        border-color: rgba(16, 163, 127, 0.65);
+        background: rgba(48, 50, 56, 0.98);
+        border-color: var(--ask-accent);
       }
       .ask-pill:active {
         transform: scale(0.97);
       }
       .ask-pill.sent {
-        border-color: rgba(16, 163, 127, 0.9);
-        background: rgba(20, 62, 52, 0.96);
+        border-color: var(--ask-accent);
+        background: rgba(24, 48, 44, 0.96);
       }
       .ask-icon {
         width: 14px;
         height: 14px;
         flex-shrink: 0;
-        color: #10a37f;
+        color: var(--ask-accent);
       }
     `;
 
     pillBtn = document.createElement('button');
     pillBtn.type = 'button';
     pillBtn.className = 'ask-pill';
-    pillBtn.setAttribute('aria-label', 'Ask ChatGPT about selected text');
 
-    const iconSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    iconSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     iconSvg.setAttribute('viewBox', '0 0 24 24');
-    iconSvg.setAttribute('fill', 'none');
-    iconSvg.setAttribute('stroke', 'currentColor');
-    iconSvg.setAttribute('stroke-width', '2');
-    iconSvg.setAttribute('stroke-linecap', 'round');
-    iconSvg.setAttribute('stroke-linejoin', 'round');
     iconSvg.classList.add('ask-icon');
 
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute(
-      'd',
-      'M12 3a9 9 0 0 0-9 9c0 1.9.58 3.66 1.58 5.12L3 21l3.99-1.45A8.96 8.96 0 0 0 12 21a9 9 0 0 0 0-18Z'
-    );
-    const spark = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    spark.setAttribute('d', 'M12 8v8M8 12h8');
-    iconSvg.append(path, spark);
-
-    const labelSpan = document.createElement('span');
-    labelSpan.textContent = 'Ask ChatGPT';
-
+    labelSpan = document.createElement('span');
     pillBtn.append(iconSvg, labelSpan);
+    applyProviderToPill();
 
-    // Prevent mousedown from collapsing the active text selection before click fires
+    // Prevent mousedown from clearing selection before click fires
     pillBtn.addEventListener('mousedown', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -187,8 +247,8 @@
       labelSpan.textContent = 'Sent';
       clearTimeout(hideFeedbackTimer);
       hideFeedbackTimer = setTimeout(() => {
-        labelSpan.textContent = 'Ask ChatGPT';
         pillBtn.classList.remove('sent');
+        applyProviderToPill();
         hidePopup();
       }, 260);
     });
@@ -212,16 +272,19 @@
     }
 
     try {
-      chrome.runtime.sendMessage({
-        type: 'ASK_CHATGPT',
+      const msg = {
+        type: 'ASK_AI',
         text,
-        tabId: extensionTabId,
         skipOpen: openedDirectly,
         pageTitle: document.title || '',
         pageUrl: window.location.href || '',
-      });
+      };
+      if (extensionTabId !== null) {
+        msg.tabId = extensionTabId;
+      }
+      chrome.runtime.sendMessage(msg);
     } catch (err) {
-      console.warn('[AskChatGPT] Failed to send selection:', err);
+      console.warn('[AskAI] Failed to send selection:', err);
     }
   }
 
@@ -280,11 +343,12 @@
 
   function positionPopup(anchorRect) {
     ensurePopupElements();
+    applyProviderToPill();
     hostEl.style.display = 'block';
     pillBtn.style.visibility = 'hidden';
 
     const btnRect = pillBtn.getBoundingClientRect();
-    const btnWidth = btnRect.width || 118;
+    const btnWidth = btnRect.width || 124;
     const btnHeight = btnRect.height || 30;
     const margin = 8;
 
@@ -413,7 +477,5 @@
       }
       return false;
     });
-  } catch {
-    // Ignore if messaging API unavailable
-  }
+  } catch {}
 })();

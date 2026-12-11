@@ -1,12 +1,12 @@
-import { CHATGPT_HOME_URL } from './constants.js';
-import { normalizeChatGptSessionUrl } from './url-utils.js';
+import { DEFAULT_PROVIDER_ID } from './constants.js';
+import { getProvider, normalizeProviderSessionUrl } from './providers.js';
 
-const STORAGE_KEY = 'tabSessionsV1';
+const STORAGE_KEY = 'tabSessionsV2';
 
 /**
- * Manages per-tab ChatGPT side panel sessions so each webpage/PDF keeps its own
+ * Manages per-tab AI side panel sessions so each webpage/PDF keeps its own
  * active chat conversation while the sidebar is open, and opens a fresh chat
- * session when switching to a different PDF/document or after closing.
+ * session when switching to a different PDF/document, changing AI agent, or after closing.
  */
 export class TabSessionManager {
   constructor(storageAdapter = null) {
@@ -27,18 +27,20 @@ export class TabSessionManager {
         for (const [key, val] of Object.entries(saved)) {
           const tabId = Number(key);
           if (Number.isInteger(tabId) && val && typeof val === 'object') {
+            const provider = getProvider(val.providerId);
             this.sessions.set(tabId, {
               tabId,
+              providerId: provider.id,
               docKey: val.docKey || '',
               isOpen: Boolean(val.isOpen),
-              activeChatUrl: val.activeChatUrl || CHATGPT_HOME_URL,
+              activeChatUrl: val.activeChatUrl || provider.homeUrl,
               pendingPrompt: val.pendingPrompt || null,
             });
           }
         }
       }
     } catch (err) {
-      console.warn('[AskChatGPT] Session hydrate failed:', err);
+      console.warn('[AskAI] Session hydrate failed:', err);
     } finally {
       this.hydrated = true;
     }
@@ -53,7 +55,7 @@ export class TabSessionManager {
     try {
       await this.storage.set({ [STORAGE_KEY]: obj });
     } catch (err) {
-      console.warn('[AskChatGPT] Session persist failed:', err);
+      console.warn('[AskAI] Session persist failed:', err);
     }
   }
 
@@ -62,18 +64,21 @@ export class TabSessionManager {
   }
 
   /**
-   * Registers an Ask ChatGPT request for a tab.
-   * Reuses the active chat session when docKey matches and the sidebar session exists;
-   * creates a brand-new chat session when docKey changed or no session is active.
+   * Registers an Ask AI request for a tab.
+   * Reuses the active chat session when both docKey and providerId match;
+   * creates a brand-new chat session when docKey or providerId changed or no session exists.
    */
-  requestAsk(tabId, docKey, promptPayload, isPortConnected = false) {
+  requestAsk(tabId, docKey, providerId, promptPayload, isPortConnected = false) {
+    const provider = getProvider(providerId);
     const existing = this.sessions.get(tabId);
     const sameDoc = existing && (!docKey || !existing.docKey || existing.docKey === docKey);
+    const sameProvider = existing && existing.providerId === provider.id;
 
     let session;
-    if (sameDoc) {
+    if (sameDoc && sameProvider) {
       session = {
         ...existing,
+        providerId: provider.id,
         docKey: docKey || existing.docKey,
         isOpen: true,
         pendingPrompt: isPortConnected ? null : promptPayload,
@@ -81,9 +86,10 @@ export class TabSessionManager {
     } else {
       session = {
         tabId,
+        providerId: provider.id,
         docKey: docKey || '',
         isOpen: true,
-        activeChatUrl: CHATGPT_HOME_URL,
+        activeChatUrl: provider.homeUrl,
         pendingPrompt: isPortConnected ? null : promptPayload,
       };
     }
@@ -92,35 +98,40 @@ export class TabSessionManager {
     void this.persist();
     return {
       session,
-      reuseConnectedSession: Boolean(isPortConnected && sameDoc),
+      reuseConnectedSession: Boolean(isPortConnected && sameDoc && sameProvider),
     };
   }
 
-  onPanelConnected(tabId) {
+  onPanelConnected(tabId, fallbackProviderId = DEFAULT_PROVIDER_ID) {
     const existing = this.sessions.get(tabId);
     if (!existing) {
+      const provider = getProvider(fallbackProviderId);
       const created = {
         tabId,
+        providerId: provider.id,
         docKey: '',
         isOpen: true,
-        activeChatUrl: CHATGPT_HOME_URL,
+        activeChatUrl: provider.homeUrl,
         pendingPrompt: null,
       };
       this.sessions.set(tabId, created);
       void this.persist();
       return {
-        activeChatUrl: CHATGPT_HOME_URL,
+        providerId: provider.id,
+        activeChatUrl: provider.homeUrl,
         pendingPrompt: null,
       };
     }
 
+    const provider = getProvider(existing.providerId || fallbackProviderId);
     const pendingPrompt = existing.pendingPrompt || null;
     existing.isOpen = true;
     existing.pendingPrompt = null;
     void this.persist();
 
     return {
-      activeChatUrl: existing.activeChatUrl || CHATGPT_HOME_URL,
+      providerId: provider.id,
+      activeChatUrl: existing.activeChatUrl || provider.homeUrl,
       pendingPrompt,
     };
   }
@@ -128,17 +139,35 @@ export class TabSessionManager {
   updateChatUrl(tabId, rawUrl) {
     const session = this.sessions.get(tabId);
     if (!session) return;
-    session.activeChatUrl = normalizeChatGptSessionUrl(rawUrl);
+    session.activeChatUrl = normalizeProviderSessionUrl(session.providerId, rawUrl);
     void this.persist();
   }
 
-  requestNewChat(tabId) {
+  requestNewChat(tabId, providerId = null) {
     const session = this.sessions.get(tabId);
-    if (session) {
-      session.activeChatUrl = CHATGPT_HOME_URL;
-      session.pendingPrompt = null;
-      void this.persist();
-    }
+    if (!session) return null;
+    const targetProvider = getProvider(providerId || session.providerId);
+    session.providerId = targetProvider.id;
+    session.activeChatUrl = targetProvider.homeUrl;
+    session.pendingPrompt = null;
+    void this.persist();
+    return session;
+  }
+
+  /**
+   * Switches a tab's active AI provider cleanly (e.g., when user switches agent in popup.html).
+   */
+  switchProvider(tabId, providerId) {
+    const provider = getProvider(providerId);
+    const existing = this.sessions.get(tabId);
+    if (!existing) return null;
+    if (existing.providerId === provider.id) return existing;
+
+    existing.providerId = provider.id;
+    existing.activeChatUrl = provider.homeUrl;
+    existing.pendingPrompt = null;
+    void this.persist();
+    return existing;
   }
 
   /**
@@ -163,9 +192,8 @@ export class TabSessionManager {
 
   /**
    * Handles side panel port disconnect.
-   * When the user explicitly closed the sidebar on the active tab (or tab was closed),
-   * deletes the session and instructs caller to disable the per-tab panel.
-   * When the user only switched to another tab, preserves activeChatUrl for resume.
+   * Explicit close on active tab (or closed tab) resets session and disables panel;
+   * temporary tab switch preserves activeChatUrl for resume.
    */
   handlePanelDisconnected(tabId, tabStillActiveOnWindow) {
     const existing = this.sessions.get(tabId);

@@ -8,20 +8,16 @@ import {
   isPdfContentType,
   isPdfUrl,
   isSupportedDocumentUrl,
-  normalizeChatGptSessionUrl,
   normalizeDocumentKey,
 } from '../shared/url-utils.js';
-import { CHATGPT_HOME_URL, NATIVE_PDF_BYPASS_HASH } from '../shared/constants.js';
+import { NATIVE_PDF_BYPASS_HASH } from '../shared/constants.js';
 
 const EXT_ORIGIN = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
 
 test('isPdfUrl identifies http/https/file PDFs and ignores bypassed or viewer URLs', () => {
   assert.equal(isPdfUrl('https://example.com/papers/AKTU-2025.pdf', EXT_ORIGIN), true);
   assert.equal(isPdfUrl('https://example.com/doc.PDF?token=123#page=2', EXT_ORIGIN), true);
-  assert.equal(
-    isPdfUrl('file:///C:/Users/Sahil/Desktop/AKTU-2025-2026.pdf', EXT_ORIGIN),
-    true
-  );
+  assert.equal(isPdfUrl('file:///C:/Users/Sahil/Downloads/2022-2023.pdf', EXT_ORIGIN), true);
 
   assert.equal(
     isPdfUrl(`https://example.com/doc.pdf${NATIVE_PDF_BYPASS_HASH}`, EXT_ORIGIN),
@@ -84,25 +80,15 @@ test('normalizeDocumentKey unifies native PDF URLs, viewer URLs, and page anchor
 });
 
 test('formatPromptText cleans whitespace and respects optional prefix', () => {
-  assert.equal(formatPromptText('  Define client-server computing.\r\n\r\n\r\nOK  '), 'Define client-server computing.\n\nOK');
+  assert.equal(
+    formatPromptText('  Define client-server computing.\r\n\r\n\r\nOK  '),
+    'Define client-server computing.\n\nOK'
+  );
   assert.equal(formatPromptText('Define HTTP?', 'Explain briefly:'), 'Explain briefly:\n\nDefine HTTP?');
   assert.equal(formatPromptText('   \n  '), '');
 });
 
-test('normalizeChatGptSessionUrl keeps conversation paths and resets root paths', () => {
-  assert.equal(
-    normalizeChatGptSessionUrl('https://chatgpt.com/c/674f0001-1234-5678-9abc-def012345678?model=gpt-4o'),
-    'https://chatgpt.com/c/674f0001-1234-5678-9abc-def012345678'
-  );
-  assert.equal(
-    normalizeChatGptSessionUrl('https://chatgpt.com/g/g-abc/c/xyz123'),
-    'https://chatgpt.com/g/g-abc/c/xyz123'
-  );
-  assert.equal(normalizeChatGptSessionUrl('https://chatgpt.com/'), CHATGPT_HOME_URL);
-  assert.equal(normalizeChatGptSessionUrl('https://chatgpt.com/auth/login'), CHATGPT_HOME_URL);
-});
-
-test('isSupportedDocumentUrl filters browser internal URLs', () => {
+test('isSupportedDocumentUrl allows webpages, file URLs, and our PDF viewer', () => {
   assert.equal(isSupportedDocumentUrl('https://example.com', EXT_ORIGIN), true);
   assert.equal(isSupportedDocumentUrl('file:///C:/a.pdf', EXT_ORIGIN), true);
   assert.equal(isSupportedDocumentUrl(`${EXT_ORIGIN}/pdf-viewer/viewer.html?file=x`, EXT_ORIGIN), true);

@@ -1,14 +1,15 @@
 import {
-  CHATGPT_HOME_URL,
   CONTEXT_MENU_ID,
   DEFAULT_SETTINGS,
   MSG,
   NATIVE_PDF_BYPASS_HASH,
   SIDEPANEL_PATH,
 } from './shared/constants.js';
+import { getProvider, getProviderIconPaths } from './shared/providers.js';
 import { TabSessionManager } from './shared/session-manager.js';
 import {
   buildPdfViewerUrl,
+  extractPdfSourceUrl,
   formatPromptText,
   isPdfContentType,
   isPdfUrl,
@@ -27,6 +28,7 @@ const recentPdfRedirects = new Map(); // tabId -> { url, at }
 let cachedSettings = { ...DEFAULT_SETTINGS };
 let cachedFileSchemeAllowed = false;
 let initPromise = null;
+let menuQueue = Promise.resolve();
 
 function ensureInitialized() {
   if (initPromise) return initPromise;
@@ -38,8 +40,10 @@ function ensureInitialized() {
         refreshFileSchemeAccess(),
       ]);
       cachedSettings = { ...DEFAULT_SETTINGS, ...stored };
+      void applyActionBranding(cachedSettings.provider);
+      void enqueueContextMenuSync(cachedSettings.provider);
     } catch (err) {
-      console.warn('[AskChatGPT] Initialization warning:', err);
+      console.warn('[AskAI] Initialization warning:', err);
     }
   })();
   return initPromise;
@@ -59,15 +63,60 @@ function refreshFileSchemeAccess() {
   });
 }
 
-function setupContextMenu() {
-  chrome.contextMenus.removeAll(() => {
-    void chrome.runtime.lastError;
-    chrome.contextMenus.create({
-      id: CONTEXT_MENU_ID,
-      title: 'Ask ChatGPT: "%s"',
-      contexts: ['selection'],
+function getProviderMeta(providerId = cachedSettings.provider) {
+  const p = getProvider(providerId);
+  return {
+    id: p.id,
+    name: p.name,
+    accent: p.accent,
+    homeUrl: p.homeUrl,
+    tagline: p.tagline,
+    iconPaths: getProviderIconPaths(p.id),
+    iconSvg: p.iconSvg,
+  };
+}
+
+function applyActionBranding(providerId = cachedSettings.provider) {
+  const p = getProvider(providerId);
+  const paths = getProviderIconPaths(p.id);
+  try {
+    chrome.action?.setIcon?.({ path: paths }, () => {
+      void chrome.runtime.lastError;
     });
-  });
+    chrome.action?.setTitle?.({ title: `Ask ${p.name} Sidebar` });
+  } catch {}
+}
+
+function enqueueContextMenuSync(providerId = cachedSettings.provider) {
+  const title = `Ask ${getProvider(providerId).name}: "%s"`;
+  menuQueue = menuQueue
+    .then(
+      () =>
+        new Promise((resolve) => {
+          chrome.contextMenus.update(CONTEXT_MENU_ID, { title }, () => {
+            if (!chrome.runtime.lastError) {
+              resolve();
+              return;
+            }
+            chrome.contextMenus.removeAll(() => {
+              void chrome.runtime.lastError;
+              chrome.contextMenus.create(
+                {
+                  id: CONTEXT_MENU_ID,
+                  title,
+                  contexts: ['selection'],
+                },
+                () => {
+                  void chrome.runtime.lastError;
+                  resolve();
+                }
+              );
+            });
+          });
+        })
+    )
+    .catch(() => {});
+  return menuQueue;
 }
 
 async function configureGlobalSidePanelDisabled() {
@@ -75,7 +124,7 @@ async function configureGlobalSidePanelDisabled() {
     await chrome.sidePanel.setOptions({ enabled: false });
     await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
   } catch (err) {
-    console.warn('[AskChatGPT] Global sidePanel config warning:', err);
+    console.warn('[AskAI] Global sidePanel config warning:', err);
   }
 }
 
@@ -90,7 +139,7 @@ function openSidePanelSynchronously(tabId) {
     enabled: true,
   });
   chrome.sidePanel.open({ tabId }).catch((err) => {
-    console.warn('[AskChatGPT] chrome.sidePanel.open failed:', err);
+    console.warn('[AskAI] chrome.sidePanel.open failed:', err);
   });
 }
 
@@ -109,6 +158,7 @@ async function processAskRequest(tabId, rawUrl, selectedText, pageTitle = '') {
   const promptText = formatPromptText(selectedText, cachedSettings.promptPrefix);
   if (!promptText) return;
 
+  const provider = getProvider(cachedSettings.provider);
   const docKey = normalizeDocumentKey(rawUrl, EXTENSION_ORIGIN);
   const existingPort = sidePanelPorts.get(tabId) || null;
   const payload = {
@@ -119,9 +169,10 @@ async function processAskRequest(tabId, rawUrl, selectedText, pageTitle = '') {
     createdAt: Date.now(),
   };
 
-  const { reuseConnectedSession } = sessionManager.requestAsk(
+  const { session, reuseConnectedSession } = sessionManager.requestAsk(
     tabId,
     docKey,
+    provider.id,
     payload,
     Boolean(existingPort)
   );
@@ -131,17 +182,37 @@ async function processAskRequest(tabId, rawUrl, selectedText, pageTitle = '') {
       existingPort.postMessage({
         type: reuseConnectedSession ? MSG.INJECT_PROMPT : MSG.INIT_SESSION,
         forceReload: !reuseConnectedSession,
-        activeChatUrl: sessionManager.getSession(tabId)?.activeChatUrl || CHATGPT_HOME_URL,
+        providerId: session.providerId,
+        activeChatUrl: session.activeChatUrl || provider.homeUrl,
         pendingPrompt: reuseConnectedSession ? null : payload,
         payload: reuseConnectedSession ? payload : null,
       });
     } catch {
       sidePanelPorts.delete(tabId);
-      const session = sessionManager.getSession(tabId);
-      if (session) {
-        session.pendingPrompt = payload;
+      const current = sessionManager.getSession(tabId);
+      if (current) {
+        current.pendingPrompt = payload;
         void sessionManager.persist();
       }
+    }
+  }
+}
+
+function notifyPortsOfProviderChange(newProviderId) {
+  const provider = getProvider(newProviderId);
+  for (const [tabId, port] of sidePanelPorts.entries()) {
+    const updated = sessionManager.switchProvider(tabId, provider.id);
+    if (!updated) continue;
+    try {
+      port.postMessage({
+        type: MSG.INIT_SESSION,
+        forceReload: true,
+        providerId: updated.providerId,
+        activeChatUrl: updated.activeChatUrl,
+        pendingPrompt: null,
+      });
+    } catch {
+      sidePanelPorts.delete(tabId);
     }
   }
 }
@@ -156,19 +227,72 @@ function isTabBypassedForNativePdf(tabId) {
   return true;
 }
 
-function maybeRedirectToPdfViewer(tabId, url) {
-  if (!cachedSettings.interceptPdf) return;
-  if (isTabBypassedForNativePdf(tabId)) return;
-  if (!isPdfUrl(url, EXTENSION_ORIGIN)) return;
-  if (url.startsWith('file://') && !cachedFileSchemeAllowed) return;
-
-  const viewerUrl = buildPdfViewerUrl(EXTENSION_ORIGIN, url);
+function redirectTabToPdfViewer(tabId, pdfUrl) {
+  const viewerUrl = buildPdfViewerUrl(EXTENSION_ORIGIN, pdfUrl);
   const recent = recentPdfRedirects.get(tabId);
   if (recent && recent.url === viewerUrl && Date.now() - recent.at < 2000) {
     return;
   }
   recentPdfRedirects.set(tabId, { url: viewerUrl, at: Date.now() });
   chrome.tabs.update(tabId, { url: viewerUrl }).catch(() => {});
+}
+
+async function maybeRedirectToPdfViewer(tabId, url) {
+  if (!cachedSettings.interceptPdf) return;
+  if (isTabBypassedForNativePdf(tabId)) return;
+  if (!isPdfUrl(url, EXTENSION_ORIGIN)) return;
+  if (url.startsWith('file://')) {
+    const allowed = cachedFileSchemeAllowed || (await refreshFileSchemeAccess());
+    if (!allowed) return;
+  }
+
+  redirectTabToPdfViewer(tabId, url);
+}
+
+async function enhanceAlreadyOpenPdfTabs() {
+  if (!cachedSettings.interceptPdf || typeof chrome.tabs?.query !== 'function') return;
+  try {
+    const tabs = await chrome.tabs.query({});
+    for (const tab of tabs) {
+      if (typeof tab?.id === 'number' && tab.url) {
+        await maybeRedirectToPdfViewer(tab.id, tab.url);
+      }
+    }
+  } catch {}
+}
+
+function openPdfInNativeViewer(tabId, targetUrl) {
+  if (!isSupportedDocumentUrl(targetUrl)) return;
+  bypassPdfTabs.set(tabId, Date.now() + 15000);
+  const cleanUrl = targetUrl.replace(NATIVE_PDF_BYPASS_HASH, '');
+  const nativeUrl = cleanUrl.includes('#')
+    ? cleanUrl
+    : `${cleanUrl}${NATIVE_PDF_BYPASS_HASH}`;
+  chrome.tabs.update(tabId, { url: nativeUrl }).catch(() => {});
+}
+
+async function syncActiveTabPdfMode(tabId, interceptEnabled) {
+  if (typeof tabId !== 'number') return;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  const url = tab?.url || '';
+  if (!url) return;
+
+  if (interceptEnabled) {
+    const cleanUrl = url.endsWith(NATIVE_PDF_BYPASS_HASH)
+      ? url.slice(0, -NATIVE_PDF_BYPASS_HASH.length)
+      : url;
+    bypassPdfTabs.delete(tabId);
+    if (isPdfUrl(cleanUrl, EXTENSION_ORIGIN)) {
+      if (!cleanUrl.startsWith('file://') || (await refreshFileSchemeAccess())) {
+        redirectTabToPdfViewer(tabId, cleanUrl);
+      }
+    }
+  } else {
+    const sourcePdf = extractPdfSourceUrl(url, EXTENSION_ORIGIN);
+    if (sourcePdf && sourcePdf !== 'pdf:local-picker') {
+      openPdfInNativeViewer(tabId, sourcePdf);
+    }
+  }
 }
 
 // Kick off hydration immediately on SW startup
@@ -181,21 +305,31 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
       cachedSettings[key] = change.newValue;
     }
   }
+  if (changes.provider) {
+    applyActionBranding(changes.provider.newValue);
+    void enqueueContextMenuSync(changes.provider.newValue);
+    notifyPortsOfProviderChange(changes.provider.newValue);
+  }
 });
 
 chrome.runtime.onInstalled.addListener(() => {
-  setupContextMenu();
+  void ensureInitialized().then(() => {
+    applyActionBranding(cachedSettings.provider);
+    void enqueueContextMenuSync(cachedSettings.provider);
+    void enhanceAlreadyOpenPdfTabs();
+  });
   void configureGlobalSidePanelDisabled();
-  void ensureInitialized();
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  setupContextMenu();
+  void ensureInitialized().then(() => {
+    applyActionBranding(cachedSettings.provider);
+    void enqueueContextMenuSync(cachedSettings.provider);
+  });
   void configureGlobalSidePanelDisabled();
-  void ensureInitialized();
 });
 
-// Context menu fallback (works everywhere including Chrome's native PDF viewer)
+// Context menu fallback (works everywhere including Chrome/Brave's built-in PDF viewer)
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== CONTEXT_MENU_ID) return;
   if (!tab || typeof tab.id !== 'number') return;
@@ -207,7 +341,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 
 // Keyboard shortcut fallback (Alt+G / Command+Shift+Y)
 chrome.commands.onCommand.addListener((command, tab) => {
-  if (command !== 'ask-chatgpt-selection') return;
+  if (command !== 'ask-ai-selection') return;
   if (!tab || typeof tab.id !== 'number') return;
 
   openSidePanelSynchronously(tab.id);
@@ -237,10 +371,14 @@ chrome.runtime.onConnect.addListener((port) => {
   (async () => {
     await ensureInitialized();
     if (sidePanelPorts.get(tabId) !== port) return;
-    const { activeChatUrl, pendingPrompt } = sessionManager.onPanelConnected(tabId);
+    const { providerId, activeChatUrl, pendingPrompt } = sessionManager.onPanelConnected(
+      tabId,
+      cachedSettings.provider
+    );
     try {
       port.postMessage({
         type: MSG.INIT_SESSION,
+        providerId,
         activeChatUrl,
         pendingPrompt,
       });
@@ -251,10 +389,10 @@ chrome.runtime.onConnect.addListener((port) => {
 
   port.onMessage.addListener((msg) => {
     if (!msg || typeof msg !== 'object') return;
-    if (msg.type === MSG.CHATGPT_URL_CHANGED && typeof msg.url === 'string') {
+    if (msg.type === MSG.AI_URL_CHANGED && typeof msg.url === 'string') {
       sessionManager.updateChatUrl(tabId, msg.url);
     } else if (msg.type === MSG.NEW_CHAT_REQUESTED) {
-      sessionManager.requestNewChat(tabId);
+      sessionManager.requestNewChat(tabId, msg.providerId || cachedSettings.provider);
     }
   });
 
@@ -274,7 +412,6 @@ chrome.runtime.onConnect.addListener((port) => {
         const tab = await chrome.tabs.get(tabId);
         tabStillActiveOnWindow = Boolean(tab?.active);
       } catch {
-        // Tab no longer exists
         tabStillActiveOnWindow = true;
       }
 
@@ -295,7 +432,7 @@ chrome.runtime.onConnect.addListener((port) => {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== 'object') return false;
 
-  if (message.type === MSG.ASK_CHATGPT) {
+  if (message.type === MSG.ASK_AI) {
     const tabId = sender.tab?.id ?? message.tabId;
     if (typeof tabId !== 'number') {
       sendResponse({ ok: false, error: 'Missing tabId' });
@@ -329,11 +466,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const tabId = sender.tab?.id ?? message.tabId;
     const targetUrl = message.url;
     if (typeof tabId === 'number' && typeof targetUrl === 'string') {
-      bypassPdfTabs.set(tabId, Date.now() + 15000);
-      const nativeUrl = targetUrl.includes('#')
-        ? targetUrl
-        : `${targetUrl}${NATIVE_PDF_BYPASS_HASH}`;
-      chrome.tabs.update(tabId, { url: nativeUrl }).catch(() => {});
+      openPdfInNativeViewer(tabId, targetUrl);
       sendResponse({ ok: true });
       return false;
     }
@@ -346,6 +479,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const fileAccess = await refreshFileSchemeAccess();
       sendResponse({
         settings: cachedSettings,
+        providerInfo: getProviderMeta(cachedSettings.provider),
         fileSchemeAllowed: fileAccess,
       });
     });
@@ -353,10 +487,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === MSG.UPDATE_SETTINGS) {
-    const next = { ...cachedSettings, ...(message.patch || {}) };
-    cachedSettings = next;
-    chrome.storage.sync.set(next).then(() => {
-      sendResponse({ ok: true, settings: cachedSettings });
+    ensureInitialized().then(async () => {
+      const prevProvider = cachedSettings.provider;
+      const prevInterceptPdf = cachedSettings.interceptPdf;
+      const next = { ...cachedSettings, ...(message.patch || {}) };
+      next.provider = getProvider(next.provider).id;
+      cachedSettings = next;
+
+      await chrome.storage.sync.set(next);
+      if (next.provider !== prevProvider) {
+        applyActionBranding(next.provider);
+        void enqueueContextMenuSync(next.provider);
+        notifyPortsOfProviderChange(next.provider);
+      }
+      if (next.interceptPdf !== prevInterceptPdf && typeof message.activeTabId === 'number') {
+        void syncActiveTabPdfMode(message.activeTabId, Boolean(next.interceptPdf));
+      }
+      sendResponse({
+        ok: true,
+        settings: cachedSettings,
+        providerInfo: getProviderMeta(cachedSettings.provider),
+      });
     });
     return true;
   }
@@ -368,6 +519,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const tab = typeof tabId === 'number' ? await chrome.tabs.get(tabId).catch(() => null) : null;
       sendResponse({
         settings: cachedSettings,
+        providerInfo: getProviderMeta(cachedSettings.provider),
         fileSchemeAllowed: fileAccess,
         isSupportedPage: isSupportedDocumentUrl(tab?.url || '', EXTENSION_ORIGIN),
         hasActiveSession: typeof tabId === 'number' ? Boolean(sessionManager.getSession(tabId)) : false,
@@ -379,12 +531,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return false;
 });
 
-// Intercept PDF URLs (.pdf) so text selection shows the floating Ask ChatGPT popup
+// Intercept .pdf URLs when Enhanced PDF viewer is enabled
 chrome.webNavigation.onBeforeNavigate.addListener((details) => {
   if (details.frameId !== 0) return;
-  void ensureInitialized().then(() => {
-    maybeRedirectToPdfViewer(details.tabId, details.url);
-  });
+  void ensureInitialized().then(() => maybeRedirectToPdfViewer(details.tabId, details.url));
 });
 
 // Catch inline PDFs whose URLs lack a .pdf extension (e.g. /pdf/2401.00001)
@@ -397,26 +547,18 @@ chrome.webRequest.onHeadersReceived.addListener(
     if (!isPdfContentType(details.responseHeaders)) return;
     if (details.url.startsWith(EXTENSION_ORIGIN)) return;
 
-    const viewerUrl = buildPdfViewerUrl(EXTENSION_ORIGIN, details.url);
-    const recent = recentPdfRedirects.get(details.tabId);
-    if (recent && recent.url === viewerUrl && Date.now() - recent.at < 2000) {
-      return;
-    }
-    recentPdfRedirects.set(details.tabId, { url: viewerUrl, at: Date.now() });
-    chrome.tabs.update(details.tabId, { url: viewerUrl }).catch(() => {});
+    redirectTabToPdfViewer(details.tabId, details.url);
   },
   { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'] },
   ['responseHeaders']
 );
 
 // Close sidebar & reset session when navigating to a different PDF or webpage in the same tab
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (!changeInfo.url) return;
 
   if (cachedSettings.interceptPdf && isPdfUrl(changeInfo.url, EXTENSION_ORIGIN)) {
-    void ensureInitialized().then(() => {
-      maybeRedirectToPdfViewer(tabId, changeInfo.url);
-    });
+    void ensureInitialized().then(() => maybeRedirectToPdfViewer(tabId, changeInfo.url));
   }
 
   const newDocKey = normalizeDocumentKey(changeInfo.url, EXTENSION_ORIGIN);
@@ -444,8 +586,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
     clearTimeout(timer);
     pendingDisconnectTimers.delete(tabId);
   }
-  const port = sidePanelPorts.get(tabId);
-  if (port) {
+  if (sidePanelPorts.has(tabId)) {
     sidePanelPorts.delete(tabId);
   }
   void ensureInitialized().then(() => {

@@ -1,11 +1,7 @@
-import {
-  CHATGPT_HOME_URL,
-  NATIVE_PDF_BYPASS_HASH,
-  PDF_VIEWER_PATH,
-} from './constants.js';
+import { NATIVE_PDF_BYPASS_HASH, PDF_VIEWER_PATH } from './constants.js';
 
 /**
- * Checks whether a URL is a regular webpage, local file, or extension PDF viewer.
+ * Checks whether a URL is a regular webpage, local file, or our PDF viewer.
  */
 export function isSupportedDocumentUrl(url, extensionOrigin = '') {
   if (!url || typeof url !== 'string') return false;
@@ -67,7 +63,6 @@ export function isPdfContentType(headers = []) {
     contentType.includes('application/x-pdf');
   if (!isPdfMime) return false;
 
-  // Never intercept explicit file downloads (Content-Disposition: attachment).
   if (contentDisposition.includes('attachment')) {
     return false;
   }
@@ -75,17 +70,11 @@ export function isPdfContentType(headers = []) {
   return true;
 }
 
-/**
- * Builds the extension PDF.js viewer URL wrapping a target PDF URL.
- */
 export function buildPdfViewerUrl(extensionOrigin, targetPdfUrl) {
   const cleanOrigin = extensionOrigin.replace(/\/$/, '');
   return `${cleanOrigin}/${PDF_VIEWER_PATH}?file=${encodeURIComponent(targetPdfUrl)}`;
 }
 
-/**
- * Extracts the underlying PDF source URL from our PDF viewer URL, if applicable.
- */
 export function extractPdfSourceUrl(url, extensionOrigin = '') {
   if (!url || typeof url !== 'string') return null;
   try {
@@ -118,7 +107,7 @@ export function stripHash(url) {
 /**
  * Produces a canonical document identity key for session lifecycle tracking.
  * Switching between the native PDF URL and our PDF viewer URL keeps the same key,
- * and jumping to #page= or #section anchors keeps the same key.
+ * and jumping to #page= or #section anchors preserves the active chat.
  */
 export function normalizeDocumentKey(url, extensionOrigin = '') {
   if (!url || typeof url !== 'string') return '';
@@ -145,33 +134,4 @@ export function formatPromptText(selectedText, promptPrefix = '') {
 
   const prefix = typeof promptPrefix === 'string' ? promptPrefix.trim() : '';
   return prefix ? `${prefix}\n\n${cleaned}` : cleaned;
-}
-
-export function isChatGptUrl(url) {
-  if (!url || typeof url !== 'string') return false;
-  try {
-    const parsed = new URL(url);
-    return (
-      parsed.protocol === 'https:' &&
-      (parsed.hostname === 'chatgpt.com' || parsed.hostname === 'chat.openai.com')
-    );
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Returns the canonical URL to resume a ChatGPT session, or CHATGPT_HOME_URL for a fresh chat.
- */
-export function normalizeChatGptSessionUrl(url) {
-  if (!isChatGptUrl(url)) return CHATGPT_HOME_URL;
-  try {
-    const parsed = new URL(url);
-    if (/^\/(?:g\/[^/]+\/)?c\/[a-zA-Z0-9-]+/.test(parsed.pathname)) {
-      return `${parsed.origin}${parsed.pathname}`;
-    }
-    return CHATGPT_HOME_URL;
-  } catch {
-    return CHATGPT_HOME_URL;
-  }
 }

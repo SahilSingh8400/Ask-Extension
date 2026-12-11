@@ -1,11 +1,19 @@
-import { CHATGPT_HOME_URL, MSG } from '../shared/constants.js';
+import { DEFAULT_PROVIDER_ID, MSG } from '../shared/constants.js';
+import {
+  getAllAllowedOrigins,
+  getProvider,
+  serializeProviderForInjector,
+} from '../shared/providers.js';
 
-const CHATGPT_ORIGIN = 'https://chatgpt.com';
-const ALLOWED_CHATGPT_ORIGINS = new Set(['https://chatgpt.com', 'https://chat.openai.com']);
+const ALLOWED_ORIGINS = getAllAllowedOrigins();
 
-const frame = document.getElementById('chatgpt-frame');
+const frame = document.getElementById('ai-frame');
+const brandIcon = document.getElementById('brand-icon');
+const brandTitle = document.getElementById('brand-title');
 const statusBadge = document.getElementById('status-badge');
 const authBanner = document.getElementById('auth-banner');
+const bannerHeading = document.getElementById('banner-heading');
+const bannerCopy = document.getElementById('banner-copy');
 const btnNewChat = document.getElementById('btn-new-chat');
 const btnReload = document.getElementById('btn-reload');
 const btnOpenTab = document.getElementById('btn-open-tab');
@@ -15,9 +23,10 @@ const btnDismissBanner = document.getElementById('btn-dismiss-banner');
 
 let port = null;
 let tabId = null;
-let currentFrameUrl = CHATGPT_HOME_URL;
+let activeProvider = getProvider(DEFAULT_PROVIDER_ID);
+let currentFrameUrl = activeProvider.homeUrl;
 let isFrameLoaded = false;
-let isChatGptReady = false;
+let isProviderReady = false;
 let queuedPrompt = null;
 let lastAttemptedPrompt = null;
 let loadWatchdogTimer = null;
@@ -28,6 +37,18 @@ function setStatus(text, tone = 'loading') {
   statusBadge.className = `status-badge status-${tone}`;
 }
 
+function applyProviderBranding(providerId) {
+  activeProvider = getProvider(providerId);
+  brandIcon.src = `../icons/${activeProvider.id}/icon32.png`;
+  brandIcon.alt = `${activeProvider.name} logo`;
+  brandTitle.textContent = activeProvider.name;
+  document.title = `Ask ${activeProvider.name}`;
+  document.documentElement.style.setProperty('--provider-accent', activeProvider.accent);
+  btnLoginTab.textContent = `Open ${activeProvider.name} Tab`;
+  bannerHeading.textContent = `Sign in to ${activeProvider.name} or check cookies:`;
+  bannerCopy.textContent = `Open ${activeProvider.name} in a regular browser tab to sign in. In Brave, allow cross-site cookies or lower Shields on this site if login loops inside the sidebar.`;
+}
+
 function showAuthBanner(show) {
   authBanner.classList.toggle('hidden', !show);
 }
@@ -35,18 +56,32 @@ function showAuthBanner(show) {
 function getTargetOriginForFrame() {
   try {
     const origin = new URL(currentFrameUrl).origin;
-    if (ALLOWED_CHATGPT_ORIGINS.has(origin)) return origin;
+    if (ALLOWED_ORIGINS.has(origin)) return origin;
   } catch {}
-  return CHATGPT_ORIGIN;
+  return activeProvider.origins[0];
+}
+
+function postToFrame(payload) {
+  if (!frame.contentWindow) return;
+  try {
+    frame.contentWindow.postMessage(
+      {
+        source: 'ASK_AI_SIDEPANEL',
+        provider: serializeProviderForInjector(activeProvider),
+        ...payload,
+      },
+      getTargetOriginForFrame()
+    );
+  } catch {}
 }
 
 function dispatchPromptToIframe(promptObj) {
   if (!promptObj || !promptObj.text) return;
   lastAttemptedPrompt = promptObj;
 
-  if (!frame.contentWindow || !isChatGptReady) {
+  if (!frame.contentWindow || !isProviderReady) {
     queuedPrompt = promptObj;
-    setStatus('Waiting for ChatGPT...', 'loading');
+    setStatus(`Waiting for ${activeProvider.name}...`, 'loading');
     return;
   }
 
@@ -54,32 +89,39 @@ function dispatchPromptToIframe(promptObj) {
   setStatus(promptObj.autoSend === false ? 'Pasting...' : 'Sending...', 'sending');
   const requestId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-  frame.contentWindow.postMessage(
-    {
-      source: 'ASK_CHATGPT_SIDEPANEL',
-      type: 'INJECT_PROMPT',
-      text: promptObj.text,
-      autoSend: promptObj.autoSend !== false,
-      requestId,
-    },
-    getTargetOriginForFrame()
-  );
+  postToFrame({
+    type: 'INJECT_PROMPT',
+    text: promptObj.text,
+    autoSend: promptObj.autoSend !== false,
+    requestId,
+  });
+}
+
+function sanitizeFrameUrl(url) {
+  const candidate = url || activeProvider.homeUrl;
+  try {
+    const parsed = new URL(candidate);
+    if (ALLOWED_ORIGINS.has(parsed.origin)) {
+      return parsed.toString();
+    }
+  } catch {}
+  return activeProvider.homeUrl;
 }
 
 function loadIframeUrl(url) {
-  currentFrameUrl = url || CHATGPT_HOME_URL;
-  isChatGptReady = false;
+  currentFrameUrl = sanitizeFrameUrl(url);
+  isProviderReady = false;
   isFrameLoaded = false;
-  setStatus('Loading ChatGPT...', 'loading');
+  setStatus(`Loading ${activeProvider.name}...`, 'loading');
   showAuthBanner(false);
 
   clearTimeout(loadWatchdogTimer);
   loadWatchdogTimer = setTimeout(() => {
-    if (!isChatGptReady) {
+    if (!isProviderReady) {
       setStatus('Action needed', 'warn');
       showAuthBanner(true);
     }
-  }, 10000);
+  }, 11000);
 
   frame.src = currentFrameUrl;
 }
@@ -102,7 +144,10 @@ function connectToBackground() {
     if (!msg || typeof msg !== 'object') return;
 
     if (msg.type === MSG.INIT_SESSION) {
-      const targetUrl = msg.activeChatUrl || CHATGPT_HOME_URL;
+      if (msg.providerId) {
+        applyProviderBranding(msg.providerId);
+      }
+      const targetUrl = msg.activeChatUrl || activeProvider.homeUrl;
       if (msg.pendingPrompt) {
         queuedPrompt = msg.pendingPrompt;
         lastAttemptedPrompt = msg.pendingPrompt;
@@ -110,10 +155,13 @@ function connectToBackground() {
 
       if (msg.forceReload || !isFrameLoaded || !frame.getAttribute('src')) {
         loadIframeUrl(targetUrl);
-      } else if (queuedPrompt && isChatGptReady) {
+      } else if (queuedPrompt && isProviderReady) {
         dispatchPromptToIframe(queuedPrompt);
       }
     } else if (msg.type === MSG.INJECT_PROMPT && msg.payload) {
+      if (msg.providerId) {
+        applyProviderBranding(msg.providerId);
+      }
       dispatchPromptToIframe(msg.payload);
     }
   });
@@ -131,21 +179,25 @@ function connectToBackground() {
 }
 
 window.addEventListener('message', (event) => {
-  if (!ALLOWED_CHATGPT_ORIGINS.has(event.origin)) return;
+  if (!ALLOWED_ORIGINS.has(event.origin)) return;
   if (event.source !== frame.contentWindow) return;
 
   const data = event.data;
-  if (!data || data.source !== 'ASK_CHATGPT_INJECTOR') return;
+  if (!data || data.source !== 'ASK_AI_INJECTOR') return;
 
   if (typeof data.url === 'string' && data.url) {
     currentFrameUrl = data.url;
   }
 
   switch (data.type) {
-    case 'CHATGPT_READY': {
+    case 'AI_INJECTOR_BOOT': {
+      postToFrame({ type: 'SET_PROVIDER' });
+      break;
+    }
+    case 'AI_READY': {
       clearTimeout(loadWatchdogTimer);
       isFrameLoaded = true;
-      isChatGptReady = true;
+      isProviderReady = true;
       showAuthBanner(false);
       setStatus('Ready', 'ready');
       if (queuedPrompt) {
@@ -155,18 +207,18 @@ window.addEventListener('message', (event) => {
       }
       break;
     }
-    case 'CHATGPT_NEEDS_LOGIN': {
+    case 'AI_NEEDS_LOGIN': {
       clearTimeout(loadWatchdogTimer);
       isFrameLoaded = true;
-      isChatGptReady = false;
+      isProviderReady = false;
       setStatus('Sign in required', 'warn');
       showAuthBanner(true);
       break;
     }
-    case 'CHATGPT_URL_CHANGED': {
+    case 'AI_URL_CHANGED': {
       if (port && typeof data.url === 'string') {
         try {
-          port.postMessage({ type: MSG.CHATGPT_URL_CHANGED, url: data.url });
+          port.postMessage({ type: MSG.AI_URL_CHANGED, url: data.url });
         } catch {}
       }
       break;
@@ -179,7 +231,7 @@ window.addEventListener('message', (event) => {
       setStatus('Sent', 'ready');
       lastAttemptedPrompt = null;
       setTimeout(() => {
-        if (isChatGptReady) setStatus('Ready', 'ready');
+        if (isProviderReady) setStatus('Ready', 'ready');
       }, 1500);
       break;
     }
@@ -201,43 +253,41 @@ window.addEventListener('message', (event) => {
 frame.addEventListener('load', () => {
   isFrameLoaded = true;
   setTimeout(() => {
-    if (frame.contentWindow && !isChatGptReady) {
-      try {
-        frame.contentWindow.postMessage(
-          { source: 'ASK_CHATGPT_SIDEPANEL', type: 'PING_STATUS' },
-          getTargetOriginForFrame()
-        );
-      } catch {}
+    if (frame.contentWindow) {
+      postToFrame({ type: 'PING_STATUS' });
     }
-  }, 400);
+  }, 350);
 });
 
 btnNewChat.addEventListener('click', () => {
   if (port) {
     try {
-      port.postMessage({ type: MSG.NEW_CHAT_REQUESTED });
+      port.postMessage({
+        type: MSG.NEW_CHAT_REQUESTED,
+        providerId: activeProvider.id,
+      });
     } catch {}
   }
-  loadIframeUrl(CHATGPT_HOME_URL);
+  loadIframeUrl(activeProvider.homeUrl);
 });
 
 btnReload.addEventListener('click', () => {
-  loadIframeUrl(currentFrameUrl || CHATGPT_HOME_URL);
+  loadIframeUrl(currentFrameUrl || activeProvider.homeUrl);
 });
 
 btnOpenTab.addEventListener('click', () => {
-  chrome.tabs.create({ url: currentFrameUrl || CHATGPT_HOME_URL });
+  chrome.tabs.create({ url: currentFrameUrl || activeProvider.homeUrl });
 });
 
 btnLoginTab.addEventListener('click', () => {
-  chrome.tabs.create({ url: CHATGPT_HOME_URL });
+  chrome.tabs.create({ url: activeProvider.homeUrl });
 });
 
 btnRetrySend.addEventListener('click', () => {
   if (lastAttemptedPrompt) {
     dispatchPromptToIframe(lastAttemptedPrompt);
   } else {
-    loadIframeUrl(currentFrameUrl || CHATGPT_HOME_URL);
+    loadIframeUrl(currentFrameUrl || activeProvider.homeUrl);
   }
 });
 
@@ -251,10 +301,16 @@ window.addEventListener('pagehide', () => {
 });
 
 (async () => {
+  chrome.runtime.sendMessage({ type: MSG.GET_SETTINGS }, (res) => {
+    void chrome.runtime.lastError;
+    if (res?.settings?.provider) {
+      applyProviderBranding(res.settings.provider);
+    }
+  });
   tabId = await resolveTabId();
   if (tabId !== null) {
     connectToBackground();
   } else {
-    loadIframeUrl(CHATGPT_HOME_URL);
+    loadIframeUrl(activeProvider.homeUrl);
   }
 })();

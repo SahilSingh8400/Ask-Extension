@@ -1,10 +1,10 @@
 (() => {
-  if (window.__askChatGptInjectorLoaded) return;
-  window.__askChatGptInjectorLoaded = true;
+  if (window.__askAiInjectorLoaded) return;
+  window.__askAiInjectorLoaded = true;
 
   const EXTENSION_ORIGIN = chrome.runtime.getURL('').replace(/\/$/, '');
 
-  // Only activate inside our own sidepanel.html iframe — never on regular ChatGPT tabs
+  // Only activate inside our own sidepanel.html iframe — never on normal AI browser tabs
   let insideOurPanel = false;
   try {
     const ancestors = window.location.ancestorOrigins;
@@ -16,6 +16,41 @@
   }
   if (!insideOurPanel) return;
 
+  const FALLBACK_CONFIG = {
+    id: 'generic',
+    name: 'AI',
+    authPathPatternSource: '^/(auth|login|signin)',
+    composers: [
+      '#prompt-textarea',
+      'rich-textarea div.ql-editor[contenteditable="true"]',
+      'rich-textarea [contenteditable="true"]',
+      '[data-lexical-editor="true"]',
+      'div.ProseMirror[contenteditable="true"]',
+      'div[contenteditable="true"][role="textbox"]',
+      'textarea',
+    ],
+    sendButtons: [
+      'button[data-testid="send-button"]',
+      'button.send-button',
+      'button[aria-label*="Send" i]',
+      'button[aria-label*="Submit" i]',
+      'form button[type="submit"]',
+      '.send-button',
+    ],
+    stopButtons: [
+      'button[data-testid="stop-button"]',
+      'button.stop-button',
+      'button[aria-label*="Stop" i]',
+      '.stop-button',
+    ],
+    loginButtons: [
+      'button[data-testid="login-button"]',
+      'a[href*="/auth/login"]',
+      'a[href*="/login"]',
+    ],
+  };
+
+  let activeConfig = FALLBACK_CONFIG;
   const processedRequestIds = new Set();
   let lastReportedUrl = window.location.href;
   let lastReportedState = ''; // 'ready' | 'login' | ''
@@ -26,7 +61,7 @@
     try {
       window.parent.postMessage(
         {
-          source: 'ASK_CHATGPT_INJECTOR',
+          source: 'ASK_AI_INJECTOR',
           type,
           url: window.location.href,
           ...extra,
@@ -34,59 +69,8 @@
         EXTENSION_ORIGIN
       );
     } catch (err) {
-      console.warn('[AskChatGPT] postMessage to sidepanel failed:', err);
+      console.warn('[AskAI] postMessage to sidepanel failed:', err);
     }
-  }
-
-  function findComposer() {
-    const candidates = [
-      '#prompt-textarea',
-      'div.ProseMirror[contenteditable="true"]',
-      'form div[contenteditable="true"]',
-      'form textarea',
-      '[contenteditable="true"][role="textbox"]',
-    ];
-    for (const sel of candidates) {
-      const el = document.querySelector(sel);
-      if (el && isElementVisible(el)) return el;
-    }
-    return null;
-  }
-
-  function findSendButton() {
-    const selectors = [
-      'button[data-testid="send-button"]',
-      'button[aria-label="Send prompt"]',
-      'button[aria-label*="Send message" i]',
-      'form button[type="submit"]',
-    ];
-    for (const sel of selectors) {
-      const btn = document.querySelector(sel);
-      if (btn && isElementVisible(btn)) return btn;
-    }
-    return null;
-  }
-
-  function findStopButton() {
-    const selectors = [
-      'button[data-testid="stop-button"]',
-      'button[aria-label*="Stop streaming" i]',
-      'button[aria-label*="Stop generating" i]',
-    ];
-    for (const sel of selectors) {
-      const btn = document.querySelector(sel);
-      if (btn && isElementVisible(btn)) return btn;
-    }
-    return null;
-  }
-
-  function isLoginScreenVisible() {
-    const path = window.location.pathname || '';
-    if (path.startsWith('/auth/')) return true;
-    const loginBtn = document.querySelector(
-      'button[data-testid="login-button"], a[href*="/auth/login"]'
-    );
-    return Boolean(loginBtn && isElementVisible(loginBtn) && !findComposer());
   }
 
   function isElementVisible(el) {
@@ -97,10 +81,56 @@
     return rect.width > 0 && rect.height > 0;
   }
 
+  function queryFirstVisible(selectors = []) {
+    for (const sel of selectors) {
+      try {
+        const el = document.querySelector(sel);
+        if (el && isElementVisible(el)) return el;
+      } catch {
+        // Ignore unsupported pseudo-selectors gracefully
+      }
+    }
+    return null;
+  }
+
+  function findComposer() {
+    return (
+      queryFirstVisible(activeConfig.composers) ||
+      queryFirstVisible(FALLBACK_CONFIG.composers)
+    );
+  }
+
+  function findSendButton() {
+    return (
+      queryFirstVisible(activeConfig.sendButtons) ||
+      queryFirstVisible(FALLBACK_CONFIG.sendButtons)
+    );
+  }
+
+  function findStopButton() {
+    return (
+      queryFirstVisible(activeConfig.stopButtons) ||
+      queryFirstVisible(FALLBACK_CONFIG.stopButtons)
+    );
+  }
+
+  function isLoginScreenVisible() {
+    const path = window.location.pathname || '';
+    try {
+      const authRe = new RegExp(
+        activeConfig.authPathPatternSource || FALLBACK_CONFIG.authPathPatternSource
+      );
+      if (authRe.test(path)) return true;
+    } catch {}
+    const loginBtn = queryFirstVisible(activeConfig.loginButtons || FALLBACK_CONFIG.loginButtons);
+    return Boolean(loginBtn && !findComposer());
+  }
+
   function isButtonEnabled(btn) {
     if (!btn) return false;
     if (btn.disabled) return false;
     if (btn.getAttribute('aria-disabled') === 'true') return false;
+    if (btn.classList.contains('disabled')) return false;
     return true;
   }
 
@@ -137,7 +167,7 @@
       return;
     }
 
-    // ProseMirror / contenteditable composer
+    // ProseMirror, Quill (.ql-editor), and Lexical editors
     const selection = window.getSelection();
     const range = document.createRange();
     range.selectNodeContents(composer);
@@ -173,7 +203,15 @@
           data: text,
         })
       );
+      composer.dispatchEvent(new Event('change', { bubbles: true }));
     }
+  }
+
+  function triggerButtonClick(btn) {
+    btn.focus();
+    btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
+    btn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
+    btn.click();
   }
 
   async function waitForSendAndSubmit(composer) {
@@ -195,11 +233,10 @@
 
       const sendBtn = findSendButton();
       if (sendBtn && isButtonEnabled(sendBtn)) {
-        sendBtn.click();
+        triggerButtonClick(sendBtn);
         return true;
       }
 
-      // Fallback Enter key submission only if composer still has content and no send button rendered
       if (Date.now() - sawNoStopSince > 1200) {
         const currentText = (composer.value ?? composer.innerText ?? '').trim();
         if (currentText) {
@@ -246,7 +283,6 @@
           continue;
         }
 
-        // Wait for any active reply stream to finish before overwriting or sending
         while (findStopButton()) {
           postToParent('PROMPT_WAITING');
           await sleep(250);
@@ -255,7 +291,7 @@
         setComposerText(composer, text);
         if (requestId) processedRequestIds.add(requestId);
 
-        await sleep(80);
+        await sleep(120);
 
         if (autoSend) {
           const sent = await waitForSendAndSubmit(composer);
@@ -272,21 +308,21 @@
   function checkPageState() {
     if (window.location.href !== lastReportedUrl) {
       lastReportedUrl = window.location.href;
-      postToParent('CHATGPT_URL_CHANGED');
+      postToParent('AI_URL_CHANGED');
     }
 
     const composer = findComposer();
     if (composer) {
       if (lastReportedState !== 'ready') {
         lastReportedState = 'ready';
-        postToParent('CHATGPT_READY');
+        postToParent('AI_READY');
       }
       return;
     }
 
     if (isLoginScreenVisible() && lastReportedState !== 'login') {
       lastReportedState = 'login';
-      postToParent('CHATGPT_NEEDS_LOGIN');
+      postToParent('AI_NEEDS_LOGIN');
     }
   }
 
@@ -295,7 +331,11 @@
     if (event.source !== window.parent) return;
 
     const data = event.data;
-    if (!data || data.source !== 'ASK_CHATGPT_SIDEPANEL') return;
+    if (!data || data.source !== 'ASK_AI_SIDEPANEL') return;
+
+    if (data.provider && typeof data.provider === 'object') {
+      activeConfig = { ...FALLBACK_CONFIG, ...data.provider };
+    }
 
     if (data.type === 'INJECT_PROMPT' && typeof data.text === 'string') {
       activePromptQueue.push({
@@ -304,7 +344,7 @@
         requestId: data.requestId || '',
       });
       void processQueue();
-    } else if (data.type === 'PING_STATUS') {
+    } else if (data.type === 'PING_STATUS' || data.type === 'SET_PROVIDER') {
       lastReportedState = '';
       checkPageState();
     }
@@ -320,5 +360,6 @@
   });
 
   setInterval(checkPageState, 450);
+  postToParent('AI_INJECTOR_BOOT');
   checkPageState();
 })();

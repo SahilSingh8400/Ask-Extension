@@ -3,73 +3,115 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Ask ChatGPT Sidebar</title>
+  <title>Ask AI Sidebar</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
-  <header class="header">
-    <img src="../icons/icon48.png" alt="" class="logo" />
-    <div>
-      <h1>Ask ChatGPT Sidebar</h1>
-      <p class="subtitle">Web &amp; PDF live ChatGPT side panel</p>
-    </div>
-  </header>
+  <div class="shell">
+    <header class="header">
+      <div class="header-left">
+        <div class="logo-wrap">
+          <img id="header-logo" src="../icons/chatgpt/icon48.png" alt="Ask AI Sidebar logo" class="logo" />
+        </div>
+        <div>
+          <h1 id="header-title">Ask ChatGPT</h1>
+          <p class="subtitle">Webpages &amp; PDFs — live sidebar chat</p>
+        </div>
+      </div>
+      <span id="active-pill" class="active-pill">ChatGPT</span>
+    </header>
 
-  <section id="file-access-card" class="alert hidden">
-    <div class="alert-title">Local PDF access disabled</div>
-    <div class="alert-body">
-      Enable <strong>Allow access to file URLs</strong> in Extension Details so the floating
-      <strong>Ask ChatGPT</strong> popup works on local <code>file:///</code> PDFs.
-    </div>
-    <button id="btn-ext-settings" class="alert-btn" type="button">Open Extension Details</button>
-  </section>
+    <section id="file-access-card" class="alert hidden" role="status">
+      <div class="alert-copy">
+        <strong>Enable local PDF access:</strong> Turn ON
+        <em>Allow access to file URLs</em> in Extension Details so the floating popup works on
+        <code>file:///</code> PDFs.
+      </div>
+      <button id="btn-ext-settings" class="alert-btn" type="button">Details</button>
+    </section>
 
-  <section class="settings">
-    <label class="toggle-row">
-      <span>
-        <strong>Selection popup</strong>
-        <small>Show "Ask ChatGPT" button when text is selected</small>
-      </span>
-      <input id="opt-enabled" type="checkbox" />
-    </label>
+    <section class="section">
+      <div class="section-head">
+        <span class="section-title">Select AI Agent</span>
+        <span class="section-note">Saved until changed</span>
+      </div>
+      <div id="provider-grid" class="provider-grid" role="radiogroup" aria-label="Select AI Agent"></div>
+    </section>
 
-    <label class="toggle-row">
-      <span>
-        <strong>Auto-send message</strong>
-        <small>Submit automatically (uncheck to paste only)</small>
-      </span>
-      <input id="opt-autosend" type="checkbox" />
-    </label>
-
-    <label class="toggle-row">
-      <span>
-        <strong>Enhanced PDF viewer</strong>
-        <small>Enable floating popup inside web &amp; local PDFs</small>
-      </span>
-      <input id="opt-pdf" type="checkbox" />
-    </label>
-
-    <div class="field-group">
-      <label for="opt-prefix">
-        <strong>Optional prompt prefix</strong>
-        <small>Leave blank to send the exact selected text</small>
+    <section class="section card-group">
+      <label class="toggle-row">
+        <div class="toggle-copy">
+          <strong>Selection popup</strong>
+          <small id="popup-desc">Show floating "Ask ChatGPT" button on text select</small>
+        </div>
+        <span class="switch">
+          <input id="opt-enabled" type="checkbox" />
+          <span class="slider"></span>
+        </span>
       </label>
-      <input
-        id="opt-prefix"
-        class="text-input"
-        type="text"
-        placeholder="e.g. Explain this clearly:"
-      />
-    </div>
-  </section>
 
-  <footer class="footer">
-    <button id="btn-open-sidebar" class="btn primary" type="button">Open Sidebar Here</button>
-    <div class="btn-row">
-      <button id="btn-open-pdf-viewer" class="btn" type="button">Open PDF File</button>
-      <button id="btn-open-chatgpt" class="btn" type="button">ChatGPT Login</button>
-    </div>
-  </footer>
+      <div class="row-divider"></div>
+
+      <label class="toggle-row">
+        <div class="toggle-copy">
+          <strong>Enhanced PDF viewer</strong>
+          <small>Enable floating popup inside web &amp; local PDFs</small>
+        </div>
+        <span class="switch">
+          <input id="opt-pdf" type="checkbox" />
+          <span class="slider"></span>
+        </span>
+      </label>
+
+      <div class="row-divider"></div>
+
+      <label class="toggle-row">
+        <div class="toggle-copy">
+          <strong>Auto-send message</strong>
+          <small>Submit right away (off = paste into box only)</small>
+        </div>
+        <span class="switch">
+          <input id="opt-autosend" type="checkbox" />
+          <span class="slider"></span>
+        </span>
+      </label>
+
+      <div class="row-divider"></div>
+
+      <div class="prefix-block">
+        <div class="prefix-head">
+          <label for="opt-prefix">
+            <strong>Optional prompt prefix</strong>
+          </label>
+          <div class="chips">
+            <button class="chip" type="button" data-prefix="">Raw</button>
+            <button class="chip" type="button" data-prefix="Explain simply:">Explain</button>
+            <button class="chip" type="button" data-prefix="Summarize key points:">Summarize</button>
+          </div>
+        </div>
+        <input
+          id="opt-prefix"
+          class="text-input"
+          type="text"
+          placeholder="Leave blank to send selected text directly"
+        />
+      </div>
+    </section>
+
+    <footer class="footer">
+      <button id="btn-open-sidebar" class="btn primary" type="button">
+        Open ChatGPT Sidebar
+      </button>
+      <div class="footer-meta">
+        <button id="btn-open-pdf" class="btn secondary" type="button">
+          Open PDF File
+        </button>
+        <button id="btn-open-login" class="btn secondary" type="button">
+          Open ChatGPT Tab
+        </button>
+      </div>
+    </footer>
+  </div>
 
   <script type="module" src="popup.js"></script>
 </body>

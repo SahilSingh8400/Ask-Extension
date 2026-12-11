@@ -2,13 +2,36 @@ import { MSG } from '../shared/constants.js';
 
 const pdfjsLib = await import('./vendor/pdf.min.mjs');
 globalThis.pdfjsLib = pdfjsLib;
-pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
+pdfjsLib.GlobalWorkerOptions.workerSrc = './worker-wrapper.mjs';
 
 const pdfjsViewer = await import('./vendor/pdf_viewer.mjs');
 
 const container = document.getElementById('viewerContainer');
 const viewerEl = document.getElementById('viewer');
+const pdfBrandIcon = document.getElementById('pdf-brand-icon');
 const docTitleEl = document.getElementById('doc-title');
+
+function syncViewerBrandIcon() {
+  try {
+    chrome.runtime?.sendMessage?.({ type: MSG.GET_SETTINGS }, (res) => {
+      void chrome.runtime?.lastError;
+      const id = res?.providerInfo?.id || res?.settings?.provider || 'chatgpt';
+      if (pdfBrandIcon) {
+        pdfBrandIcon.src = `../icons/${id}/icon32.png`;
+        pdfBrandIcon.alt = `${res?.providerInfo?.name || 'AI'} logo`;
+      }
+    });
+  } catch {}
+}
+
+syncViewerBrandIcon();
+try {
+  chrome.storage?.onChanged?.addListener((changes, areaName) => {
+    if (areaName === 'sync' && changes.provider) {
+      syncViewerBrandIcon();
+    }
+  });
+} catch {}
 const pageNumInput = document.getElementById('page-num');
 const pageCountEl = document.getElementById('page-count');
 const zoomSelect = document.getElementById('zoom-select');
@@ -59,17 +82,28 @@ let currentSourceUrl = '';
 let currentFilename = 'document.pdf';
 let currentBlobUrl = '';
 
+function isSafePdfUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'file:';
+  } catch {
+    return false;
+  }
+}
+
 function parseUrlParams() {
   const params = new URLSearchParams(window.location.search);
   const rawFile = params.get('file') || '';
+  const safeFile = isSafePdfUrl(rawFile) ? rawFile : '';
   let initialPage = 1;
-  if (rawFile) {
-    const hashMatch = rawFile.match(/#.*?page=(\d+)/i) || window.location.hash.match(/page=(\d+)/i);
+  if (safeFile) {
+    const hashMatch = safeFile.match(/#.*?page=(\d+)/i) || window.location.hash.match(/page=(\d+)/i);
     if (hashMatch) {
       initialPage = Math.max(1, Number(hashMatch[1]) || 1);
     }
   }
-  return { rawFile, initialPage };
+  return { rawFile: safeFile, initialPage };
 }
 
 function deriveFilename(url) {
@@ -125,7 +159,7 @@ async function fetchPdfUint8Array(url) {
 }
 
 async function openPdfSource({ url = '', data = null, filename = '', initialPage = 1 }) {
-  showOverlay('Loading PDF...', 'Preparing selectable text layer for Ask ChatGPT.');
+  showOverlay('Loading PDF...', 'Preparing selectable text layer for Ask AI.');
   if (currentBlobUrl) {
     URL.revokeObjectURL(currentBlobUrl);
     currentBlobUrl = '';
@@ -141,7 +175,7 @@ async function openPdfSource({ url = '', data = null, filename = '', initialPage
     currentFilename = filename || deriveFilename(url);
     docTitleEl.textContent = currentFilename;
     docTitleEl.title = currentSourceUrl || currentFilename;
-    document.title = `${currentFilename} — Ask ChatGPT PDF`;
+    document.title = `${currentFilename} — Ask AI PDF`;
 
     btnNative.style.display = currentSourceUrl ? '' : 'none';
     btnOverlayNative.style.display = currentSourceUrl ? '' : 'none';
@@ -151,6 +185,8 @@ async function openPdfSource({ url = '', data = null, filename = '', initialPage
       cMapPacked: true,
       standardFontDataUrl: './vendor/standard_fonts/',
       wasmUrl: './vendor/wasm/',
+      isEvalSupported: false,
+      verbosity: pdfjsLib.VerbosityLevel?.ERRORS ?? 0,
     };
 
     if (data) {
@@ -348,7 +384,7 @@ if (rawFile) {
   void openPdfSource({ url: rawFile, initialPage });
 } else {
   showOverlay(
-    'Open a PDF to Ask ChatGPT',
+    'Open a PDF to Ask AI',
     'Select a local PDF file or drag and drop a PDF anywhere onto this window.',
     true
   );

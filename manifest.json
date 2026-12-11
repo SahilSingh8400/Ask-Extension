@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Ask ChatGPT Sidebar",
-  "version": "1.0.0",
-  "description": "Select text on any webpage or PDF to open a live ChatGPT sidebar and automatically send your question — no API key required.",
+  "name": "Ask AI Sidebar",
+  "version": "1.2.0",
+  "description": "Select text on any webpage or PDF to open a live ChatGPT, Gemini, Claude, Kimi, Perplexity, or Grok sidebar — no API key required.",
   "permissions": [
     "sidePanel",
     "tabs",
@@ -23,12 +23,12 @@
   },
   "action": {
     "default_popup": "popup/popup.html",
-    "default_title": "Ask ChatGPT Sidebar",
+    "default_title": "Ask AI Sidebar",
     "default_icon": {
-      "16": "icons/icon16_.png",
-      "32": "icons/icon32_.png",
-      "48": "icons/icon48_.png",
-      "128": "icons/icon128_.png"
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
     }
   },
   "icons": {
@@ -47,20 +47,30 @@
     {
       "matches": [
         "https://chatgpt.com/*",
-        "https://chat.openai.com/*"
+        "https://chat.openai.com/*",
+        "https://gemini.google.com/*",
+        "https://claude.ai/*",
+        "https://kimi.ai/*",
+        "https://www.kimi.ai/*",
+        "https://kimi.com/*",
+        "https://www.kimi.com/*",
+        "https://kimi.moonshot.cn/*",
+        "https://perplexity.ai/*",
+        "https://www.perplexity.ai/*",
+        "https://grok.com/*"
       ],
-      "js": ["content/chatgpt-injector.js"],
+      "js": ["content/ai-injector.js"],
       "run_at": "document_idle",
       "all_frames": true
     }
   ],
   "commands": {
-    "ask-chatgpt-selection": {
+    "ask-ai-selection": {
       "suggested_key": {
         "default": "Alt+G",
         "mac": "Command+Shift+Y"
       },
-      "description": "Ask ChatGPT about the currently selected text"
+      "description": "Ask the selected AI agent about the highlighted text"
     }
   },
   "web_accessible_resources": [
@@ -74,7 +84,7 @@
   "declarative_net_request": {
     "rule_resources": [
       {
-        "id": "chatgpt_subframe_headers",
+        "id": "ai_subframe_headers",
         "enabled": true,
         "path": "dnr/rules.json"
       }

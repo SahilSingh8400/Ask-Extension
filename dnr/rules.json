@@ -16,7 +16,17 @@
         "chatgpt.com",
         "chat.openai.com",
         "openai.com",
-        "oaistatic.com"
+        "oaistatic.com",
+        "gemini.google.com",
+        "ogs.google.com",
+        "claude.ai",
+        "anthropic.com",
+        "kimi.ai",
+        "kimi.com",
+        "kimi.moonshot.cn",
+        "perplexity.ai",
+        "grok.com",
+        "x.ai"
       ],
       "resourceTypes": ["sub_frame"]
     }

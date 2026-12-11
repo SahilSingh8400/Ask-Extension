@@ -1,0 +1,11 @@
+{
+  "name": "ask-ai-sidebar",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Chrome & Brave extension for asking ChatGPT, Gemini, Claude, Kimi, Perplexity, or Grok in a live Side Panel from any webpage or PDF.",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "pack": "node scripts/package-extension.mjs"
+  }
+}
