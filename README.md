@@ -6,34 +6,77 @@ Select text on **any webpage or PDF** to pop up **`Ask ChatGPT` / `Ask Gemini` /
 
 ## Screenshots
 
-> Drop your screenshots into `docs/screenshots/` (or replace the image paths below) to showcase each workflow.
-
 ### 1. Floating `Ask <Agent>` Selection Popup on Webpages
-<!-- Replace placeholder below with your webpage popup screenshot, e.g.: ![Floating Ask AI Popup](docs/screenshots/webpage-popup.png) -->
-```markdown
-![Floating Ask AI Popup](docs/screenshots/webpage-popup.png)
-```
-*Space reserved for webpage text-selection popup screenshot.*
+<img width="1442" height="632" alt="Screenshot 2026-12-12 002908" src="https://github.com/user-attachments/assets/69813549-8f1e-469e-8d83-f6a05d084137" />
+
 
 ---
 
 ### 2. PDF Text Selection Popup + Live Side Panel
-<!-- Replace placeholder below with your PDF + Sidebar screenshot, e.g.: ![PDF Selection and Side Panel](docs/screenshots/pdf-sidebar.png) -->
-```markdown
-![PDF Selection and Side Panel](docs/screenshots/pdf-sidebar.png)
-```
-*Space reserved for PDF text-selection + open AI sidebar screenshot.*
+<img width="1917" height="888" alt="Screenshot 2026-12-12 003339" src="https://github.com/user-attachments/assets/4a8a055e-33fe-4498-b2a4-5e5ef7d15fd1" />
 
 ---
-
 ### 3. Extension Popup & Persistent AI Agent Selector
-<!-- Replace placeholder below with your Popup UI screenshot, e.g.: ![Popup AI Agent Selector](docs/screenshots/popup-selector.png) -->
-```markdown
-![Popup AI Agent Selector](docs/screenshots/popup-selector.png)
-```
-*Space reserved for extension popup UI screenshot.*
+<img width="760" height="902" alt="Screenshot 2026-12-12 003227" src="https://github.com/user-attachments/assets/3f49331c-cf57-4ef0-85d4-f40a25a8768e" />
 
 ---
+
+## Installation
+
+### Option 1: Install from Source (Load Unpacked — Chrome / Brave / Edge)
+
+1. **Download or clone this repository:**
+   ```bash
+   git clone <your-repo-url>
+   cd Ask-Extension
+   ```
+   *(Or download and extract the ZIP archive to a folder on your computer.)*
+
+2. **Open the Extensions page in your browser:**
+   - **Brave:** `brave://extensions`
+   - **Google Chrome:** `chrome://extensions`
+   - **Microsoft Edge:** `edge://extensions`
+
+3. **Enable Developer Mode:**
+   - Turn **ON** the **Developer mode** toggle in the top-right corner.
+
+4. **Load the extension:**
+   - Click **Load unpacked** and select the extracted `Ask-Extension` folder (the folder containing `manifest.json`).
+
+5. **Enable Local PDF (`file:///`) Support:**
+   - Click **Details** on the **Ask AI Sidebar** card.
+   - Scroll down and turn **ON** **Allow access to file URLs**.
+   - Refresh (`F5`) any local PDF tab you already had open so it switches to the **Enhanced PDF viewer** and shows the floating **`Ask <Agent>`** selection button.
+   - *(Tip: If this permission is off, the extension popup shows an **Enable local PDF access** banner with a 1-click **Details** shortcut.)*
+
+6. **Sign into your preferred AI assistant:**
+   - Open and log into whichever AI you want to use in a regular browser tab first (no API key is required):
+     - **ChatGPT:** https://chatgpt.com/
+     - **Gemini:** https://gemini.google.com/app
+     - **Claude:** https://claude.ai/new
+     - **Kimi:** https://www.kimi.ai/
+     - **Perplexity:** https://www.perplexity.ai/
+     - **Grok:** https://grok.com/
+
+7. **Pin & choose your AI agent:**
+   - Pin **Ask AI Sidebar** to your browser toolbar, click the icon, and select your default AI agent. Your selection (and toolbar icon) stays saved across tabs and browser restarts until you change it.
+
+---
+
+### Option 2: Install from Release Archive (`.zip`)
+
+1. Build or download `ask-ai-sidebar-v1.2.0.zip` (`npm run pack` generates it in `dist/`).
+2. Extract the `.zip` into a permanent folder.
+3. Follow **Steps 2–7** above using the extracted folder.
+
+---
+
+### Troubleshooting (Brave Browser)
+
+If an AI site stays on a login loop inside the Side Panel in **Brave**:
+1. Open that AI website (e.g. `https://chatgpt.com`) in a normal browser tab.
+2. Click the **Brave Shields** (lion) icon in the address bar -> **Advanced Controls** -> set cookies to **Allow all cookies** (or toggle Shields down for that AI domain).
+3. Click **Reload** (`↻`) in the Side Panel header.
 
 ## Key Features
 
