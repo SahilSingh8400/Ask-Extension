@@ -28,6 +28,12 @@ body {
   justify-content: space-between;
   padding: 0 12px;
   gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.toolbar::-webkit-scrollbar {
+  display: none;
 }
 
 .toolbar-left {
@@ -96,6 +102,12 @@ body {
   background: rgba(255, 255, 255, 0.14);
 }
 
+.tb-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+  pointer-events: none;
+}
+
 .tb-btn.subtle {
   color: #a1a1aa;
 }
@@ -120,6 +132,7 @@ body {
 
 .zoom-select {
   height: 28px;
+  min-width: 92px;
   border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: #141517;
@@ -127,6 +140,7 @@ body {
   font-size: 12px;
   padding: 0 6px;
   outline: none;
+  cursor: pointer;
 }
 
 .find-bar {

@@ -1,4 +1,12 @@
 import { MSG } from '../shared/constants.js';
+import {
+  accumulateWheelZoom,
+  getNextSteppedScale,
+  MAX_PDF_SCALE,
+  MIN_PDF_SCALE,
+  normalizeWheelZoomDelta,
+  resolveZoomSelectState,
+} from './zoom-utils.js';
 
 const pdfjsLib = await import('./vendor/pdf.min.mjs');
 globalThis.pdfjsLib = pdfjsLib;
@@ -35,6 +43,7 @@ try {
 const pageNumInput = document.getElementById('page-num');
 const pageCountEl = document.getElementById('page-count');
 const zoomSelect = document.getElementById('zoom-select');
+const zoomCustomOption = document.getElementById('zoom-custom-option');
 const btnPrev = document.getElementById('btn-prev');
 const btnNext = document.getElementById('btn-next');
 const btnZoomIn = document.getElementById('btn-zoom-in');
@@ -81,6 +90,12 @@ let currentPdfDoc = null;
 let currentSourceUrl = '';
 let currentFilename = 'document.pdf';
 let currentBlobUrl = '';
+let activePresetScale = 'auto';
+let wheelZoomAcc = 0;
+
+const zoomPresetValues = Array.from(zoomSelect.options)
+  .filter((opt) => opt.id !== 'zoom-custom-option')
+  .map((opt) => opt.value);
 
 function isSafePdfUrl(url) {
   if (!url || typeof url !== 'string') return false;
@@ -215,6 +230,8 @@ async function openPdfSource({ url = '', data = null, filename = '', initialPage
     }
 
     currentPdfDoc = pdfDocument;
+    wheelZoomAcc = 0;
+    activePresetScale = 'auto';
     pdfViewer.setDocument(pdfDocument);
     linkService.setDocument(pdfDocument, null);
     findController.setDocument(pdfDocument);
@@ -226,6 +243,8 @@ async function openPdfSource({ url = '', data = null, filename = '', initialPage
     eventBus.on(
       'pagesinit',
       () => {
+        lastContainerWidth = container.clientWidth;
+        lastContainerHeight = container.clientHeight;
         pdfViewer.currentScaleValue = 'auto';
         if (initialPage > 1 && initialPage <= pdfDocument.numPages) {
           pdfViewer.currentPageNumber = initialPage;
@@ -248,14 +267,41 @@ eventBus.on('pagechanging', ({ pageNumber }) => {
   pageNumInput.value = String(pageNumber);
 });
 
-eventBus.on('scalechanging', ({ presetValue, scale }) => {
-  if (presetValue) {
-    zoomSelect.value = presetValue;
-  } else {
-    const rounded = String(Math.round(scale * 100) / 100);
-    const option = Array.from(zoomSelect.options).find((o) => o.value === rounded);
-    if (option) zoomSelect.value = rounded;
+function syncZoomControls(scale, presetValue) {
+  const state = resolveZoomSelectState(scale, presetValue, zoomPresetValues);
+  activePresetScale = state.activePreset;
+
+  if (zoomCustomOption) {
+    zoomCustomOption.textContent = state.customLabel;
+    zoomCustomOption.hidden = !state.showCustom;
   }
+  zoomSelect.value = state.selectValue;
+
+  btnZoomOut.disabled = scale <= MIN_PDF_SCALE + 0.001;
+  btnZoomIn.disabled = scale >= MAX_PDF_SCALE - 0.001;
+}
+
+function applyZoomScale(targetScale, { origin = null, drawingDelay = -1 } = {}) {
+  const current = pdfViewer.currentScale;
+  if (!currentPdfDoc || Math.abs(targetScale - current) < 0.001) return;
+  const opts = { scaleFactor: targetScale / current };
+  if (origin) opts.origin = origin;
+  if (drawingDelay >= 0) opts.drawingDelay = drawingDelay;
+  pdfViewer.updateScale(opts);
+}
+
+function zoomIn(origin = null, drawingDelay = -1) {
+  if (!currentPdfDoc || pdfViewer.currentScale >= MAX_PDF_SCALE - 0.001) return;
+  applyZoomScale(getNextSteppedScale(pdfViewer.currentScale, 1), { origin, drawingDelay });
+}
+
+function zoomOut(origin = null, drawingDelay = -1) {
+  if (!currentPdfDoc || pdfViewer.currentScale <= MIN_PDF_SCALE + 0.001) return;
+  applyZoomScale(getNextSteppedScale(pdfViewer.currentScale, -1), { origin, drawingDelay });
+}
+
+eventBus.on('scalechanging', ({ presetValue, scale }) => {
+  syncZoomControls(scale, presetValue);
 });
 
 eventBus.on('updatefindmatchescount', ({ matchesCount }) => {
@@ -273,14 +319,58 @@ pageNumInput.addEventListener('change', () => {
 });
 
 zoomSelect.addEventListener('change', () => {
+  if (!currentPdfDoc || zoomSelect.value === 'custom') return;
   pdfViewer.currentScaleValue = zoomSelect.value;
 });
 
-btnZoomIn.addEventListener('click', () => pdfViewer.increaseScale());
-btnZoomOut.addEventListener('click', () => pdfViewer.decreaseScale());
+btnZoomIn.addEventListener('click', () => zoomIn());
+btnZoomOut.addEventListener('click', () => zoomOut());
 btnRotate.addEventListener('click', () => {
   pdfViewer.pagesRotation = (pdfViewer.pagesRotation + 90) % 360;
 });
+
+let lastContainerWidth = container.clientWidth;
+let lastContainerHeight = container.clientHeight;
+let resizeZoomTimer = null;
+if (typeof ResizeObserver !== 'undefined') {
+  const containerResizeObserver = new ResizeObserver(() => {
+    const nextW = container.clientWidth;
+    const nextH = container.clientHeight;
+    if (Math.abs(nextW - lastContainerWidth) < 24 && Math.abs(nextH - lastContainerHeight) < 24) {
+      return;
+    }
+    lastContainerWidth = nextW;
+    lastContainerHeight = nextH;
+    if (!currentPdfDoc || !activePresetScale) return;
+
+    clearTimeout(resizeZoomTimer);
+    resizeZoomTimer = setTimeout(() => {
+      if (currentPdfDoc && activePresetScale) {
+        pdfViewer.currentScaleValue = activePresetScale;
+      }
+    }, 120);
+  });
+  containerResizeObserver.observe(container);
+}
+
+window.addEventListener(
+  'wheel',
+  (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    if (!currentPdfDoc) return;
+
+    const stepDelta = normalizeWheelZoomDelta(e);
+    const result = accumulateWheelZoom(wheelZoomAcc, pdfViewer.currentScale, stepDelta);
+    wheelZoomAcc = result.nextAccDelta;
+
+    const origin = [e.clientX, e.clientY];
+    if (result.action === 'increase' || result.action === 'decrease' || result.action === 'scale') {
+      applyZoomScale(result.nextScale, { origin, drawingDelay: 120 });
+    }
+  },
+  { passive: false }
+);
 
 function openFindBar() {
   findBar.classList.remove('hidden');
@@ -324,9 +414,22 @@ btnFindNext.addEventListener('click', () => runFind('again', false));
 btnFindPrev.addEventListener('click', () => runFind('again', true));
 
 window.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const lower = e.key.toLowerCase();
+  if (lower === 'f') {
     e.preventDefault();
     openFindBar();
+  } else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') {
+    e.preventDefault();
+    zoomOut();
+  } else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
+    e.preventDefault();
+    zoomIn();
+  } else if ((e.key === '0' || e.code === 'Numpad0') && !e.shiftKey) {
+    e.preventDefault();
+    if (currentPdfDoc) {
+      pdfViewer.currentScaleValue = 'auto';
+    }
   }
 });
 
